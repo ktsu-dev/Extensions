@@ -1,6 +1,6 @@
-## v1.10.1-pre.2 (prerelease)
+## v1.10.1 (patch)
 
-Changes since v1.10.1-pre.1:
+Changes since v1.10.0:
 
-- Bump Polyfill from 11.4.5 to 12.0.0 (dependabot[bot])
+- Keep a -- dash whole when a hard break lands inside it [patch] (#207) (matt-edmondson)
 
