@@ -1,6 +1,6 @@
-## v1.10.1 (patch)
+## v1.10.2 (patch)
 
-Changes since v1.10.0:
+Changes since v1.10.1:
 
-- Keep a -- dash whole when a hard break lands inside it [patch] (#207) (matt-edmondson)
+- ci: call the shared Update SDKs workflow instead of the inline script (#209) (matt-edmondson)
 
