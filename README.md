@@ -122,7 +122,8 @@ var lines = "the quick brown fox".NominalWordWrap(wrapWidth: 110f, nominalGlyphW
 // ["the quick", "brown fox"]
 
 // Existing line breaks are honored, whitespace runs collapse, and a break may fall
-// after a hyphen or at a soft hyphen (­ renders as "-" only when it wraps).
+// after a hyphen or dash (-, U+2010, U+2012, U+2013 or U+2014, but not the U+2011
+// non-breaking hyphen) or at a soft hyphen (­ renders as "-" only when it wraps).
 var wrapped = "context-sensitive".NominalWordWrap(wrapWidth: 90f, nominalGlyphWidth: 10f);
 // ["context-", "sensitive"]
 ```

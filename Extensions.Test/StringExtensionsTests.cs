@@ -795,6 +795,101 @@ public class StringExtensionsTests
 		CollectionAssert.AreEqual(expected, result);
 	}
 
+	// U+2010 HYPHEN, U+2012 FIGURE DASH, U+2013 EN DASH and U+2014 EM DASH are break-after opportunities, like an
+	// ASCII hyphen, so a word is broken after them rather than hard-broken mid-letter (#210).
+	[TestMethod]
+	[DataRow("well\u2010known words", new[] { "well\u2010", "known", "words" })]
+	[DataRow("late\u2014too", new[] { "late\u2014", "too" })]
+	[DataRow("1990\u20132000 era", new[] { "1990\u2013", "2000", "era" })]
+	[DataRow("1990\u20122000 era", new[] { "1990\u2012", "2000", "era" })]
+	public void NominalWordWrapBreaksAfterUnicodeDashes(string input, string[] expected)
+	{
+		List<string> result = [.. input.NominalWordWrap(7f, 1f)];
+		CollectionAssert.AreEqual(expected, result);
+	}
+
+	[TestMethod]
+	[DataRow("x \u20145", 2f, new[] { "x", "\u20145" })]
+	[DataRow("a\u200B\u20135", 2f, new[] { "a", "\u20135" })]
+	[DataRow("x \u2010\u2010force", 3f, new[] { "x", "\u2010\u2010f", "orc", "e" })]
+	public void NominalWordWrapNeverBreaksAfterAWordInitialUnicodeDash(string input, float width, string[] expected)
+	{
+		List<string> result = [.. input.NominalWordWrap(width, 1f)];
+		CollectionAssert.AreEqual(expected, result);
+	}
+
+	[TestMethod]
+	public void NominalWordWrapNeverBreaksAfterANonBreakingHyphen()
+	{
+		// U+2011 NON-BREAKING HYPHEN forbids a break, so the word is hard-broken as if the hyphen were a letter.
+		List<string> result = [.. "well\u2011known words".NominalWordWrap(7f, 1f)];
+		CollectionAssert.AreEqual(new List<string> { "well\u2011kn", "own", "words" }, result);
+	}
+
+	[TestMethod]
+	[DataRow('\u2010')]
+	[DataRow('\u2012')]
+	[DataRow('\u2013')]
+	[DataRow('\u2014')]
+	public void NominalWordWrapAppliesTheHyphenRulesToUnicodeDashes(char dash)
+	{
+		// The ASCII-hyphen cases of #182 and #203, with the dash in place of every "-".
+		(string Input, int Width, string[] Expected)[] cases =
+		[
+			("self-explanatory", 4, ["self", "-exp", "lana", "tory"]),
+			("well-known e-mail", 4, ["well", "-kno", "wn", "e-", "mail"]),
+			("self- and", 4, ["sel", "f-", "and"]),
+			("wait-- what", 4, ["wai", "t--", "what"]),
+			("anti-", 4, ["ant", "i-"]),
+			("pre- and post-war", 3, ["pr", "e-", "and", "pos", "t-", "war"]),
+			("wait--", 5, ["wai", "t--"]),
+			("late--too", 5, ["late", "--too"]),
+			("well--known fact", 5, ["well", "--kno", "wn", "fact"]),
+			("x-ray", 1, ["x", "-", "r", "a", "y"]),
+			("ab -5", 2, ["ab", "-5"]),
+		];
+
+		foreach ((string input, int width, string[] expected) in cases)
+		{
+			string dashed = input.Replace('-', dash);
+			string[] dashedExpected = [.. expected.Select(line => line.Replace('-', dash))];
+			List<string> result = [.. dashed.NominalWordWrap(width, 1f)];
+			CollectionAssert.AreEqual(dashedExpected, result, $"{dashed} at width {width}: [{string.Join(" | ", result)}]");
+		}
+	}
+
+	private static readonly char[] UnicodeDashes = ['\u2010', '\u2012', '\u2013', '\u2014'];
+
+	[TestMethod]
+	public void NominalWordWrapNeverSplitsAUnicodeDashRun()
+	{
+		// The #203 sweep with each Unicode dash doubled in place of "--".
+		string[] tails = ["", " what", "too", " then more"];
+		foreach (char dash in UnicodeDashes)
+		{
+			string run = new(dash, 2);
+			for (int width = 3; width <= 9; width++)
+			{
+				for (int wordLength = 1; wordLength <= 12; wordLength++)
+				{
+					foreach (string input in tails.Select(tail => new string('a', wordLength) + run + tail))
+					{
+						List<string> result = [.. input.NominalWordWrap(width, 1f)];
+						foreach (string line in result)
+						{
+							Assert.IsFalse(line.StartsWith(dash) && !line.StartsWith(run, StringComparison.Ordinal), $"{input} at width {width} split its dash: [{string.Join(" | ", result)}]");
+							Assert.IsFalse(line.EndsWith(dash) && !line.EndsWith(run, StringComparison.Ordinal), $"{input} at width {width} split its dash: [{string.Join(" | ", result)}]");
+							Assert.IsFalse(line.Length > 0 && line.Trim(dash).Length == 0, $"{input} at width {width} left a line of only dashes: [{string.Join(" | ", result)}]");
+							Assert.IsLessThanOrEqualTo(width, line.Length, $"{input} at width {width}: [{string.Join(" | ", result)}]");
+						}
+
+						Assert.AreEqual(input.Replace(" ", string.Empty, StringComparison.Ordinal), string.Concat(result).Replace(" ", string.Empty, StringComparison.Ordinal), $"{input} at width {width} lost content: [{string.Join(" | ", result)}]");
+					}
+				}
+			}
+		}
+	}
+
 	[TestMethod]
 	public void NominalWordWrapStripsSoftHyphenWhenNotBroken()
 	{

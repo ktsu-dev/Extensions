@@ -252,7 +252,8 @@ public static class StringExtensions
 	/// preserved, as are the other mandatory breaks: vertical tab, form feed, next line (U+0085), line separator (U+2028)
 	/// and paragraph separator (U+2029). Runs of whitespace within a line are collapsed to a single space. The no-break spaces U+00A0, U+2007 and
 	/// U+202F are not break points and are kept unchanged. A break may also occur after a visible
-	/// hyphen (the hyphen stays on the upper line) or at a soft hyphen (<c>­</c>), which renders as a hyphen only when
+	/// hyphen or dash (U+002D, U+2010 hyphen, U+2012 figure dash, U+2013 en dash or U+2014 em dash; not the U+2011
+	/// non-breaking hyphen), which stays on the upper line, or at a soft hyphen (<c>­</c>), which renders as a hyphen only when
 	/// a break lands there and is otherwise removed. A soft hyphen is only broken at when its rendered hyphen fits on the
 	/// upper line; otherwise an earlier break point is used, or, when there is none, the line breaks there without the
 	/// hyphen. A zero-width space (U+200B) is a break point that draws nothing: it is removed from the output, takes
@@ -432,13 +433,21 @@ public static class StringExtensions
 	}
 
 	/// <summary>
+	/// Reports whether a character is a visible dash that allows a break after it: the hyphen-minus (U+002D), hyphen
+	/// (U+2010), figure dash (U+2012), en dash (U+2013) or em dash (U+2014). The non-breaking hyphen (U+2011) is not one.
+	/// </summary>
+	/// <param name="ch">The character to test.</param>
+	/// <returns>true if a line may break after <paramref name="ch"/>; otherwise, false.</returns>
+	private static bool IsBreakAfterDash(char ch) => ch is '-' or '\u2010' or '\u2012' or '\u2013' or '\u2014';
+
+	/// <summary>
 	/// Reports whether a hard break left only the hyphen run cut off the end of a chunk ("self-" at width 4 leaves "-").
 	/// </summary>
 	/// <param name="fullLines">The full lines the hard break cut.</param>
 	/// <param name="remaining">The text the hard break left over.</param>
 	/// <returns>true if the hard break cut lines and left over nothing but hyphens; otherwise, false.</returns>
 	private static bool IsHyphenRemainder(List<string> fullLines, string remaining) =>
-		fullLines.Count > 0 && remaining.Length > 0 && remaining.Trim('-').Length == 0;
+		fullLines.Count > 0 && remaining.Length > 0 && remaining.All(IsBreakAfterDash);
 
 	/// <summary>
 	/// When a hard break left only hyphens, moves the last character of the last full line, a whole surrogate pair
@@ -462,7 +471,7 @@ public static class StringExtensions
 
 		string last = fullLines[^1];
 		int take = last.Length >= 2 && char.IsLowSurrogate(last[^1]) && char.IsHighSurrogate(last[^2]) ? 2 : 1;
-		if (last.Length <= take || last[^1] == '-' || remaining.Length + take > maxCharsPerLine)
+		if (last.Length <= take || IsBreakAfterDash(last[^1]) || remaining.Length + take > maxCharsPerLine)
 		{
 			return remaining;
 		}
@@ -516,13 +525,13 @@ public static class StringExtensions
 	/// <returns>The line length to cut at.</returns>
 	private static int CutBeforeHyphenRun(string text, int offset, int cut)
 	{
-		if (text[offset + cut - 1] != '-' || text[offset + cut] != '-')
+		if (!IsBreakAfterDash(text[offset + cut - 1]) || !IsBreakAfterDash(text[offset + cut]))
 		{
 			return cut;
 		}
 
 		int runStart = cut - 1;
-		while (runStart > 0 && text[offset + runStart - 1] == '-')
+		while (runStart > 0 && IsBreakAfterDash(text[offset + runStart - 1]))
 		{
 			runStart--;
 		}
@@ -623,12 +632,12 @@ public static class StringExtensions
 				if (current.Length > 0)
 				{
 					// A visible hyphen that did not end the chunk (a leading "--" before a soft hyphen) already shows at a break here.
-					bool endsInHyphen = current[^1] == '-';
+					bool endsInHyphen = IsBreakAfterDash(current[^1]);
 					chunks.Add((current.ToString(), hyphenBefore));
 					current.Clear();
 					hyphenBefore = !endsInHyphen;
 				}
-				else if (chunks.Count > 0 && chunks[^1].Text[^1] != '-')
+				else if (chunks.Count > 0 && !IsBreakAfterDash(chunks[^1].Text[^1]))
 				{
 					// Consecutive soft hyphens: keep marking the next chunk as hyphenated when broken.
 					// A soft hyphen straight after a visible hyphen adds nothing: the visible hyphen already
@@ -639,7 +648,7 @@ public static class StringExtensions
 				continue;
 			}
 
-			if (ch == '-' && current.Length == 0 && hyphenBefore)
+			if (IsBreakAfterDash(ch) && current.Length == 0 && hyphenBefore)
 			{
 				// A visible hyphen straight after a soft hyphen: the visible one wins, as in the mirror case above.
 				// Reopen the chunk the soft hyphen closed, so the hyphen (and any run it starts) ends that chunk instead
@@ -650,11 +659,11 @@ public static class StringExtensions
 			}
 
 			current.Append(ch);
-			if (ch != '-')
+			if (!IsBreakAfterDash(ch))
 			{
 				seenNonHyphen = true;
 			}
-			else if (seenNonHyphen && (i + 1 >= word.Length || word[i + 1] != '-'))
+			else if (seenNonHyphen && (i + 1 >= word.Length || !IsBreakAfterDash(word[i + 1])))
 			{
 				chunks.Add((current.ToString(), hyphenBefore));
 				current.Clear();
