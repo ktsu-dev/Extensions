@@ -2,6 +2,7 @@
 
 namespace ktsu.Extensions;
 
+using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -259,8 +260,9 @@ public static class StringExtensions
 	/// hyphen. A zero-width space (U+200B) is a break point that draws nothing: it is removed from the output, takes
 	/// no width, and a break there adds no hyphen. Words that still cannot fit are hard-broken as a last resort so that
 	/// no line exceeds the computed width.
-	/// A hard break never splits a surrogate pair, so at a width of one character a line may
-	/// hold a whole pair (two UTF-16 code units).
+	/// A hard break never splits a text element (a user-perceived character): a surrogate pair, a base letter and its
+	/// combining marks, an emoji and its skin-tone modifier, or a zero-width joiner sequence stay on one line. Widths
+	/// are still counted in UTF-16 code units, so when a single text element is wider than the line it overhangs it.
 	/// </returns>
 	/// <exception cref="ArgumentNullException">Thrown when <paramref name="text"/> is null.</exception>
 	/// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="wrapWidth"/> or <paramref name="nominalGlyphWidth"/> is not greater than zero.</exception>
@@ -450,8 +452,8 @@ public static class StringExtensions
 		fullLines.Count > 0 && remaining.Length > 0 && remaining.All(IsBreakAfterDash);
 
 	/// <summary>
-	/// When a hard break left only hyphens, moves the last character of the last full line, a whole surrogate pair
-	/// if it ends with one, onto the front of them, so the remainder is not a line of only hyphens.
+	/// When a hard break left only hyphens, moves the last text element of the last full line (a whole surrogate pair,
+	/// or a letter with its combining marks) onto the front of them, so the remainder is not a line of only hyphens.
 	/// </summary>
 	/// <remarks>
 	/// Nothing moves when the remainder holds more than hyphens, when the result would be wider than a line (at a
@@ -470,7 +472,8 @@ public static class StringExtensions
 		}
 
 		string last = fullLines[^1];
-		int take = last.Length >= 2 && char.IsLowSurrogate(last[^1]) && char.IsHighSurrogate(last[^2]) ? 2 : 1;
+		int[] elementStarts = StringInfo.ParseCombiningCharacters(last);
+		int take = last.Length - elementStarts[^1];
 		if (last.Length <= take || IsBreakAfterDash(last[^1]) || remaining.Length + take > maxCharsPerLine)
 		{
 			return remaining;
@@ -481,8 +484,9 @@ public static class StringExtensions
 	}
 
 	/// <summary>
-	/// Cuts text that is wider than a line into full lines, never splitting a surrogate pair or, where a line can hold
-	/// something before it, a run of hyphens.
+	/// Cuts text that is wider than a line into full lines, never splitting a text element (a surrogate pair, a letter
+	/// and its combining marks, an emoji modifier or a zero-width joiner sequence) or, where a line can hold something
+	/// before it, a run of hyphens.
 	/// </summary>
 	/// <param name="text">The text to place at the start of a line.</param>
 	/// <param name="maxCharsPerLine">The line width in characters.</param>
@@ -492,15 +496,23 @@ public static class StringExtensions
 	{
 		List<string> fullLines = [];
 
+		// The index at which each text element starts, in order. A cut may only land on one of these.
+		int[] elementStarts = StringInfo.ParseCombiningCharacters(text);
+
 		// Walk an offset through the text rather than re-slicing what is left, so a long token is copied once
 		int offset = 0;
 		while (text.Length - offset > maxCharsPerLine)
 		{
 			int cut = maxCharsPerLine;
-			if (char.IsHighSurrogate(text[offset + cut - 1]) && char.IsLowSurrogate(text[offset + cut]))
+			int element = Array.BinarySearch(elementStarts, offset + cut);
+			if (element < 0)
 			{
-				// Never split a surrogate pair. At a width of one, let the pair overhang instead.
-				cut = cut > 1 ? cut - 1 : 2;
+				// The cut lands inside a text element. Move it back to the element's start, or, when the element is the
+				// first on the line and so is wider than the line by itself, let the whole element overhang instead.
+				int containing = ~element - 1;
+				cut = elementStarts[containing] > offset
+					? elementStarts[containing] - offset
+					: (containing + 1 < elementStarts.Length ? elementStarts[containing + 1] : text.Length) - offset;
 			}
 			else
 			{
