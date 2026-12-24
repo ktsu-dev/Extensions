@@ -1,6 +1,6 @@
-## v1.10.4 (patch)
+## v1.10.5-pre.1 (prerelease)
 
-Changes since v1.10.3:
+Changes since v1.10.4:
 
-- Hard-break NominalWordWrap only between text elements [patch] (Claude)
+- Bump the ktsu group with 9 updates (dependabot[bot])
 
