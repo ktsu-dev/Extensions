@@ -611,6 +611,42 @@ public class StringExtensionsTests
 	}
 
 	[TestMethod]
+	public void NominalWordWrapHardBreakDoesNotSplitABaseLetterFromItsCombiningMark()
+	{
+		// NFD: each accented letter is a base letter followed by a combining mark (#169).
+		List<string> cafe = [.. "cafe\u0301 ok".NominalWordWrap(4f, 1f)];
+		Assert.AreSequenceEqual(new List<string> { "caf", "e\u0301", "ok" }, cafe);
+
+		List<string> naive = [.. "nai\u0308ve".NominalWordWrap(3f, 1f)];
+		Assert.AreSequenceEqual(new List<string> { "na", "i\u0308v", "e" }, naive);
+	}
+
+	[TestMethod]
+	public void NominalWordWrapHardBreakDoesNotSplitAnEmojiFromItsSkinToneModifier()
+	{
+		// 👍🏽 is two surrogate pairs, the thumbs up and the medium skin tone modifier, and one text element (#169).
+		List<string> result = [.. "👍🏽👍🏽".NominalWordWrap(2f, 1f)];
+		Assert.AreSequenceEqual(new List<string> { "👍🏽", "👍🏽" }, result);
+	}
+
+	[TestMethod]
+	public void NominalWordWrapHardBreakDoesNotSplitAZeroWidthJoinerSequence()
+	{
+		// 👩‍💻 is woman, zero-width joiner, laptop: five UTF-16 code units and one text element (#169).
+		const string technologist = "👩\u200D💻";
+		List<string> result = [.. ("ab" + technologist).NominalWordWrap(3f, 1f)];
+		Assert.AreSequenceEqual(new List<string> { "ab", technologist }, result);
+	}
+
+	[TestMethod]
+	public void NominalWordWrapMovesAWholeTextElementOntoAHyphenOnlyRemainder()
+	{
+		// "abce\u0301-" at width 5 cuts "abce\u0301" and leaves "-"; the accented e moves down whole, mark included.
+		List<string> result = [.. "abce\u0301- x".NominalWordWrap(5f, 1f)];
+		Assert.AreSequenceEqual(new List<string> { "abc", "e\u0301- x" }, result);
+	}
+
+	[TestMethod]
 	public void NominalWordWrapThrowsArgumentNullExceptionWhenTextIsNull()
 	{
 		string input = null!;
